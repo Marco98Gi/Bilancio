@@ -153,6 +153,19 @@
   th:first-child, td:first-child { text-align:left; text-transform:capitalize; }
   .rotate { display:none; }
 
+  /* Pannelli colorati e toccabili */
+  button.tile { display:flex; flex-direction:column; align-items:stretch; text-align:left; color:#fff; }
+  button.tile.wide { display:grid; }
+  .tile .icon { align-self:flex-start; width:auto; height:34px; background:none !important; place-items:center start; }
+  .tile .icon svg { width:30px; height:30px; stroke-width:2.4; }
+  .tile .name, .tile small { color:#fff; }
+  .tile .bar { background:#ffffff4d; }
+  .tile small.over { align-self:flex-start; justify-self:start; padding:2px 8px; border-radius:99px; background:#fff; color:#b3231f; }
+  .tile small.roll { color:#fff; }
+  .when { display:flex; align-items:center; gap:12px; margin-bottom:12px; padding:6px 8px 6px 14px; border-radius:14px; background:var(--card); }
+  .when input { flex:1; -webkit-appearance:none; appearance:none; text-align:right; min-height:36px; }
+  .sum { margin:0 4px 12px; color:var(--muted); font-weight:600; }
+
   /* Sul telefono vero la cornice sparisce */
   @media (max-width:500px), (max-height:500px) and (pointer:coarse) {
     body { display:block; }
@@ -204,6 +217,14 @@
       <div class="scroll" id="years"></div>
     </div>
 
+    <div class="page" id="detail" hidden>
+      <div class="pagebar">
+        <button class="burger" id="back" aria-label="Indietro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <h1 id="detailName"></h1>
+      </div>
+      <div class="scroll"><p class="sum" id="detailSum"></p><ul id="detailList"></ul></div>
+    </div>
+
     <div class="page" id="charts" hidden>
       <div class="pagebar"><button class="burger" data-menu aria-label="Apri il menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h1>Andamento</h1>
         <button class="pill" id="demo" aria-pressed="false">Dati di esempio</button>
@@ -229,6 +250,7 @@
       <form class="popup" id="addForm" role="dialog" aria-label="Nuova spesa">
         <div class="sheetbar"><button type="button" data-close>Annulla</button><h2>Nuova spesa</h2><button id="confirm">Aggiungi</button></div>
         <input id="amount" inputmode="decimal" autocomplete="off" placeholder="0,00 €" aria-label="Importo in euro">
+        <label class="when">Data<input id="date" type="date" required></label>
         <input id="note" autocomplete="off" maxlength="60" placeholder="Descrizione" aria-label="Descrizione della spesa">
         <div id="suggest" hidden></div>
         <div class="choices" id="choices"></div>
@@ -313,6 +335,8 @@ function amount() {
   return /^\d{1,6}([.,]\d{0,2})?$/.test(t) ? Math.round(parseFloat(t.replace(",", ".")) * 100) : 0;
 }
 
+const isoDay = d => `${monthKey(d)}-${String(d.getDate()).padStart(2, "0")}`;
+
 function ready() { $("confirm").disabled = !(amount() && chosen); }
 
 function renderChoices() {
@@ -358,6 +382,8 @@ $("plus").onclick = () => {
   chosen = null; $("amount").value = $("note").value = "";
   $("suggest").hidden = true;
   renderChoices(); ready();
+  const now = new Date();
+  $("date").value = isoDay(monthKey(now) === monthKey(view) ? now : view);
   $("addOverlay").hidden = false;
   $("amount").focus();
 };
@@ -365,10 +391,11 @@ $("plus").onclick = () => {
 $("addForm").onsubmit = e => {
   e.preventDefault();
   if (!amount() || !chosen) return;
-  // In un mese diverso da quello attuale la spesa finisce nel mese visualizzato.
-  const now = new Date();
-  const date = monthKey(now) === monthKey(view) ? now : view;
-  data.expenses.push({ id:Date.now(), group:chosen, cents:amount(), month:monthKey(view), day:date.getDate(), note:$("note").value.trim().replace(/\s+/g, " ") });
+  const picked = $("date").value;
+  if (!picked) return;
+  const [y, m, d] = picked.split("-").map(Number);
+  view = new Date(y, m - 1, 1);
+  data.expenses.push({ id:Date.now(), group:chosen, cents:amount(), month:monthKey(view), day:d, note:$("note").value.trim().replace(/\s+/g, " ") });
   save(); render(); closeAll();
 };
 $("amount").oninput = ready;
@@ -388,9 +415,13 @@ const ICONS = [
   [/altro|vari/i, '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>']
 ];
 const TAG = '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.2"/>';
+// Versione scura di ogni colore, per leggere bene le scritte bianche.
+const DEEP = ["#2447a8","#1b6b43","#b04e0c","#6b2f96","#a62660","#465064","#0f6678","#4638a0","#7d5a0a","#4a6320"];
+const deep = color => DEEP[COLORS.indexOf(color)] || color;
+
 function icon(name, color) {
   const box = el("span", undefined, "icon");
-  box.style.background = color;
+  box.style.background = deep(color);
   const path = (ICONS.find(([re]) => re.test(name)) || [null, TAG])[1];
   box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
   return box;
@@ -422,35 +453,9 @@ function note(node, spent, cap) {
   node.className = left < 0 ? "over" : "";
 }
 
-function render() {
-  const month = monthKey(view);
-  const items = data.expenses.filter(x => x.month === month);
-  const spentBy = id => items.filter(x => x.group === id).reduce((s, x) => s + x.cents, 0);
-
-  $("month").textContent = view.toLocaleDateString("it-IT", { month:"long" });
-  $("year").textContent = view.getFullYear();
-  $("groups").replaceChildren(...data.groups.map(g => {
-    const spent = spentBy(g.id);
-    const box = el("div", undefined, "tile");
-    const bar = el("div", undefined, "bar"), inner = el("i"), small = el("small");
-    const extra = carry(g, month), available = g.cap + extra;
-    fill(inner, spent, available, g.color); note(small, spent, available);
-    bar.append(inner);
-    box.append(icon(g.name, g.color), el("span", g.name, "name"), el("span", euro(spent), "spent"), bar, small);
-    if (g.rollFrom) {
-      box.classList.add("wide");
-      box.append(el("small", `Riporto totale: ${euro(extra)}`, "roll"));
-    }
-    return box;
-  }));
-
-  const total = items.reduce((s, x) => s + x.cents, 0);
-  const cap = data.groups.reduce((s, g) => s + g.cap + carry(g, month), 0);
-  $("total").textContent = euro(total);
-  fill($("totalBar"), total, cap, "var(--blue)"); note($("totalNote"), total, cap);
-  $("totalNote").append(el("br"), `su ${euro(cap)}`);
-
-  $("list").replaceChildren(...items.slice().reverse().map(x => {
+// Dalla più recente alla più vecchia.
+function fillList(node, items) {
+  node.replaceChildren(...items.slice().sort((a, b) => b.day - a.day || b.id - a.id).map(x => {
     const li = el("li");
     const del = el("button", "✕");
     del.setAttribute("aria-label", "Elimina spesa");
@@ -466,7 +471,50 @@ function render() {
     li.append(icon(g.name, g.color), what, el("span", euro(x.cents), "amount"), del);
     return li;
   }));
-  if (!items.length) $("list").append(el("li", "Ancora nessuna spesa", "empty"));
+  if (!items.length) node.append(el("li", "Ancora nessuna spesa", "empty"));
+}
+
+function renderDetail() {
+  const g = data.groups.find(g => g.id === detailGroup);
+  const items = data.expenses.filter(x => x.month === monthKey(view) && x.group === detailGroup);
+  $("detailName").textContent = g.name;
+  $("detailSum").textContent = `${view.toLocaleDateString("it-IT", { month:"long", year:"numeric" })} · ${euro(items.reduce((s, x) => s + x.cents, 0))}`;
+  fillList($("detailList"), items);
+}
+
+function render() {
+  const month = monthKey(view);
+  const items = data.expenses.filter(x => x.month === month);
+  const spentBy = id => items.filter(x => x.group === id).reduce((s, x) => s + x.cents, 0);
+
+  $("month").textContent = view.toLocaleDateString("it-IT", { month:"long" });
+  $("year").textContent = view.getFullYear();
+  $("groups").replaceChildren(...data.groups.map(g => {
+    const spent = spentBy(g.id);
+    const box = el("button", undefined, "tile");
+    box.style.background = deep(g.color);
+    box.onclick = () => { detailGroup = g.id; go("detail"); };
+    const bar = el("div", undefined, "bar"), inner = el("i"), small = el("small");
+    const extra = carry(g, month), available = g.cap + extra;
+    fill(inner, spent, available, "#fff");
+    inner.style.background = "#fff"; note(small, spent, available);
+    bar.append(inner);
+    box.append(icon(g.name, g.color), el("span", g.name, "name"), el("span", euro(spent), "spent"), bar, small);
+    if (g.rollFrom) {
+      box.classList.add("wide");
+      box.append(el("small", `Riporto totale: ${euro(extra)}`, "roll"));
+    }
+    return box;
+  }));
+
+  const total = items.reduce((s, x) => s + x.cents, 0);
+  const cap = data.groups.reduce((s, g) => s + g.cap + carry(g, month), 0);
+  $("total").textContent = euro(total);
+  fill($("totalBar"), total, cap, "var(--blue)"); note($("totalNote"), total, cap);
+  $("totalNote").append(el("br"), `su ${euro(cap)}`);
+
+  fillList($("list"), items);
+  if (page === "detail") renderDetail();
 }
 
 $("prev").onclick = () => { view.setMonth(view.getMonth() - 1); render(); };
@@ -504,7 +552,7 @@ $("editForm").onsubmit = e => {
 };
 
 // ---- Menu, storico e grafici ----
-let page = "home", chartYear = new Date().getFullYear(), demo = false, table = false;
+let page = "home", detailGroup = null, chartYear = new Date().getFullYear(), demo = false, table = false;
 const hidden = new Set();
 const monthName = (m, style = "short") => new Date(2000, m, 1).toLocaleDateString("it-IT", { month:style });
 const whole = cents => Math.round(cents / 100).toLocaleString("it-IT") + " €";
@@ -514,10 +562,12 @@ function go(name) {
   $("drawer").hidden = true;
   $("history").hidden = name !== "history";
   $("charts").hidden = name !== "charts";
+  $("detail").hidden = name !== "detail";
   $("phone").classList.toggle("landscape", name === "charts");
   fit();
   if (name === "history") renderHistory();
   if (name === "charts") renderChart();
+  if (name === "detail") renderDetail();
 }
 
 document.querySelectorAll("[data-menu]").forEach(b => b.onclick = () => {
@@ -527,6 +577,7 @@ document.querySelectorAll("[data-menu]").forEach(b => b.onclick = () => {
 });
 $("drawer").onclick = e => { if (e.target === $("drawer")) $("drawer").hidden = true; };
 document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+$("back").onclick = () => go("home");
 $("menuEdit").onclick = () => { go("home"); $("edit").click(); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("drawer").hidden = true; });
 
@@ -570,7 +621,7 @@ function series() {
     return source.filter(x => x.month === key && match(x)).reduce((s, x) => s + x.cents, 0);
   });
   return [{ id:"total", name:"Totale", color:"#000000", values:values(() => true) },
-    ...data.groups.map(g => ({ id:g.id, name:g.name, color:g.color, values:values(x => x.group === g.id) }))];
+    ...data.groups.map(g => ({ id:g.id, name:g.name, color:deep(g.color), values:values(x => x.group === g.id) }))];
 }
 
 function dot(color) { const i = el("i"); i.style.background = color; return i; }
