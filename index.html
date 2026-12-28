@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <title>Il mio bilancio</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -168,15 +168,53 @@
   .when input { flex:1; -webkit-appearance:none; appearance:none; text-align:right; min-height:36px; }
   .sum { margin:0 4px 12px; color:var(--muted); font-weight:600; }
 
+  /* Schermata principale senza scorrimento e senza zoom */
+  html, body { overscroll-behavior:none; }
+  * { touch-action:manipulation; }
+  header { flex:none; }
+  .content { min-height:0; padding:0 16px 10px; }
+  #groups { min-height:100%; grid-auto-rows:1fr; gap:10px; }
+  button.tile, button.tile.wide { justify-content:space-between; gap:4px; padding:12px; border-radius:20px; }
+  .tile .head { display:flex; align-items:center; gap:7px; margin:0; }
+  .tile .head .icon { align-self:center; height:24px; }
+  .tile .head .icon svg { width:24px; height:24px; }
+  .tile .name { margin:0; font-size:15px; }
+  .tile .bar { margin:0; }
+  button.tile.wide { display:grid; grid-template-columns:1fr auto; align-content:space-between; align-items:center; }
+  .tile.wide .head { grid-column:1; }
+  .tile.wide .spent { grid-column:2; justify-self:end; }
+  .tile.wide .bar { grid-column:1 / -1; }
+  .tile.wide small { grid-column:1; }
+  .tile.wide small.roll { grid-column:2; margin:0; font-size:14px; }
+  footer { flex:none; display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; padding:8px 16px 28px; background:none; border:0; backdrop-filter:none; }
+  .box { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; min-width:0; min-height:84px; padding:8px 4px; border-radius:18px; background:var(--card); text-align:center; font-variant-numeric:tabular-nums; }
+  .box .label { color:var(--muted); font-size:12px; font-weight:600; }
+  .box strong { font-size:19px; font-weight:700; letter-spacing:-.02em; }
+  .box strong.over { color:var(--red); }
+  .box small { font-size:12px; }
+  button.box { background:var(--blue); color:#fff; font-size:14px; font-weight:600; }
+  button.box svg { width:28px; height:28px; stroke-width:2.4; }
+  .version { margin:18px 14px 0; color:var(--muted); font-size:13px; }
+  @media (max-height:740px) and (max-width:500px) {
+    h1 { font-size:26px; }
+    .monthnav { margin-bottom:8px; }
+    #plus { height:46px; }
+    button.tile, button.tile.wide { padding:9px 11px; gap:2px; }
+    .tile .spent { font-size:20px; }
+    .box { min-height:68px; }
+    footer { padding-bottom:10px; }
+  }
+
   /* Sul telefono vero la cornice sparisce */
   @media (max-width:500px), (max-height:500px) and (pointer:coarse) {
     body { display:block; }
-    .phone, .phone.landscape { width:100%; height:100dvh; padding:0; border-radius:0; box-shadow:none; zoom:1 !important; }
+    .phone, .phone.landscape { position:fixed; inset:0; width:auto; height:auto; padding:0; border-radius:0; box-shadow:none; zoom:1 !important; }
     .screen, .landscape .screen { width:100%; height:100%; border-radius:0; }
     .pagebar { padding-top:max(16px, env(safe-area-inset-top)); flex-wrap:wrap; }
     .island { display:none; }
     header { padding-top:max(16px, env(safe-area-inset-top)); }
     footer { padding-bottom:max(12px, env(safe-area-inset-bottom)); }
+    header { padding-bottom:10px; }
     #charts { overflow-y:auto; }
     #charts .pagebar, .chips { padding-left:max(16px, env(safe-area-inset-left)); }
     .plot { flex:none; height:max(240px, 60dvh); margin-left:max(16px, env(safe-area-inset-left)); }
@@ -201,18 +239,24 @@
 
     <div class="content">
       <div id="groups"></div>
-      <h2 class="section">Spese del mese</h2>
-      <ul id="list"></ul>
-      <button id="edit">Modifica gruppi e tetti</button>
     </div>
 
     <footer>
-      <div class="row">
-        <div><span class="label">Speso nel mese</span><strong id="total"></strong></div>
-        <small id="totalNote"></small>
+      <div class="box">
+        <span class="label">Speso nel mese</span><strong id="total"></strong><small id="percent"></small>
       </div>
-      <div class="bar"><i id="totalBar"></i></div>
+      <button class="box" id="openList">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg><span>Lista spese</span>
+      </button>
+      <div class="box">
+        <span class="label" id="leftLabel">Restano</span><strong id="left"></strong><small id="budget"></small>
+      </div>
     </footer>
+
+    <div class="page" id="all" hidden>
+      <div class="pagebar"><button class="burger" id="backList" aria-label="Indietro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Lista spese</h1></div>
+      <div class="scroll"><p class="sum" id="allSum"></p><ul id="list"></ul></div>
+    </div>
 
     <div class="page" id="history" hidden>
       <div class="pagebar"><button class="burger" data-menu aria-label="Apri il menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h1>Storico</h1></div>
@@ -242,9 +286,11 @@
       <nav aria-label="Menu">
         <h2>Bilancio</h2>
         <button data-go="home">Panoramica</button>
+        <button data-go="all">Lista spese</button>
         <button data-go="history">Storico mesi</button>
         <button data-go="charts">Grafici</button>
         <button id="menuEdit">Modifica gruppi e tetti</button>
+        <p class="version">Versione 6 · 28/12/2026</p>
       </nav>
     </div>
 
@@ -519,7 +565,9 @@ function render() {
     fill(inner, spent, available, "#fff");
     inner.style.background = "#fff"; note(small, spent, available);
     bar.append(inner);
-    box.append(icon(g.name, g.color), el("span", g.name, "name"), el("span", euro(spent), "spent"), bar, small);
+    const head = el("span", undefined, "head");
+    head.append(icon(g.name, g.color), el("span", g.name, "name"));
+    box.append(head, el("span", euro(spent), "spent"), bar, small);
     if (g.rollFrom) {
       box.classList.add("wide");
       box.append(el("small", `Riporto totale: ${euro(extra)}`, "roll"));
@@ -530,9 +578,12 @@ function render() {
   const total = items.reduce((s, x) => s + x.cents, 0);
   const cap = data.groups.reduce((s, g) => s + g.cap + carry(g, month), 0);
   $("total").textContent = euro(total);
-  fill($("totalBar"), total, cap, "var(--blue)"); note($("totalNote"), total, cap);
-  $("totalNote").append(el("br"), `su ${euro(cap)}`);
-
+  $("percent").textContent = cap > 0 ? `${Math.round(total / cap * 100)}% del budget` : "";
+  $("leftLabel").textContent = total > cap ? "Sforato di" : "Restano";
+  $("left").textContent = euro(Math.abs(cap - total));
+  $("left").className = total > cap ? "over" : "";
+  $("budget").textContent = `su ${euro(cap)}`;
+  $("allSum").textContent = `${view.toLocaleDateString("it-IT", { month:"long", year:"numeric" })} · ${euro(total)}`;
   fillList($("list"), items);
   if (page === "detail") renderDetail();
 }
@@ -555,7 +606,7 @@ function editRow(g) {
   return row;
 }
 
-$("edit").onclick = () => {
+function openEditor() {
   $("rows").replaceChildren(...data.groups.map(editRow));
   $("editOverlay").hidden = false;
 };
@@ -582,6 +633,7 @@ function go(name) {
   $("drawer").hidden = true;
   $("history").hidden = name !== "history";
   $("charts").hidden = name !== "charts";
+  $("all").hidden = name !== "all";
   $("detail").hidden = name !== "detail";
   $("phone").classList.toggle("landscape", name === "charts");
   fit();
@@ -597,8 +649,9 @@ document.querySelectorAll("[data-menu]").forEach(b => b.onclick = () => {
 });
 $("drawer").onclick = e => { if (e.target === $("drawer")) $("drawer").hidden = true; };
 document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
-$("back").onclick = () => go("home");
-$("menuEdit").onclick = () => { go("home"); $("edit").click(); };
+$("back").onclick = $("backList").onclick = () => go("home");
+$("menuEdit").onclick = () => { go("home"); openEditor(); };
+$("openList").onclick = () => go("all");
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("drawer").hidden = true; });
 
 function renderHistory() {
