@@ -63,6 +63,8 @@
   li .what { flex:1; min-width:0; }
   li .amount { font-variant-numeric:tabular-nums; }
   li button { width:28px; height:28px; color:#8e8e93; font-size:14px; }
+  li.item { cursor:pointer; }
+  li.item:active { background:var(--fill); }
   li.empty { justify-content:center; color:var(--muted); font-size:15px; }
   #edit { display:block; margin:18px auto 0; color:var(--blue); }
 
@@ -248,7 +250,7 @@
 
     <div class="overlay" id="addOverlay" hidden>
       <form class="popup" id="addForm" role="dialog" aria-label="Nuova spesa">
-        <div class="sheetbar"><button type="button" data-close>Annulla</button><h2>Nuova spesa</h2><button id="confirm">Aggiungi</button></div>
+        <div class="sheetbar"><button type="button" data-close>Annulla</button><h2 id="formTitle">Nuova spesa</h2><button id="confirm">Aggiungi</button></div>
         <input id="amount" inputmode="decimal" autocomplete="off" placeholder="0,00 €" aria-label="Importo in euro">
         <label class="when">Data<input id="date" type="date" required></label>
         <input id="note" autocomplete="off" maxlength="60" placeholder="Descrizione" aria-label="Descrizione della spesa">
@@ -378,15 +380,24 @@ function suggestions() {
 
 function closeAll() { $("addOverlay").hidden = $("editOverlay").hidden = true; }
 
-$("plus").onclick = () => {
-  chosen = null; $("amount").value = $("note").value = "";
+let editing = null;
+
+// Senza argomento è una spesa nuova, altrimenti si modifica quella passata.
+function openExpense(x) {
+  editing = x ? x.id : null;
+  const now = new Date();
+  chosen = x ? x.group : null;
+  $("amount").value = x ? (x.cents / 100).toFixed(2).replace(".", ",") : "";
+  $("note").value = x?.note || "";
+  $("date").value = x ? `${x.month}-${String(x.day).padStart(2, "0")}` : isoDay(monthKey(now) === monthKey(view) ? now : view);
+  $("formTitle").textContent = x ? "Modifica spesa" : "Nuova spesa";
+  $("confirm").textContent = x ? "Salva" : "Aggiungi";
   $("suggest").hidden = true;
   renderChoices(); ready();
-  const now = new Date();
-  $("date").value = isoDay(monthKey(now) === monthKey(view) ? now : view);
   $("addOverlay").hidden = false;
-  $("amount").focus();
-};
+  if (!x) $("amount").focus();
+}
+$("plus").onclick = () => openExpense();
 
 $("addForm").onsubmit = e => {
   e.preventDefault();
@@ -395,7 +406,10 @@ $("addForm").onsubmit = e => {
   if (!picked) return;
   const [y, m, d] = picked.split("-").map(Number);
   view = new Date(y, m - 1, 1);
-  data.expenses.push({ id:Date.now(), group:chosen, cents:amount(), month:monthKey(view), day:d, note:$("note").value.trim().replace(/\s+/g, " ") });
+  const fields = { group:chosen, cents:amount(), month:picked.slice(0, 7), day:d, note:$("note").value.trim().replace(/\s+/g, " ") };
+  const old = data.expenses.find(x => x.id === editing);
+  if (old) Object.assign(old, fields);
+  else data.expenses.push({ id:Date.now(), ...fields });
   save(); render(); closeAll();
 };
 $("amount").oninput = ready;
@@ -459,7 +473,8 @@ function fillList(node, items) {
     const li = el("li");
     const del = el("button", "✕");
     del.setAttribute("aria-label", "Elimina spesa");
-    del.onclick = () => {
+    del.onclick = e => {
+      e.stopPropagation();
       if (!confirm(`Eliminare la spesa di ${euro(x.cents)}?`)) return;
       data.expenses = data.expenses.filter(y => y.id !== x.id);
       save(); render();
@@ -468,6 +483,11 @@ function fillList(node, items) {
     const what = el("span", x.note || g.name, "what");
     const when = `${x.day} ${view.toLocaleDateString("it-IT", { month:"long" })}`;
     what.append(el("small", x.note ? `${g.name} · ${when}` : when));
+    li.className = "item";
+    li.tabIndex = 0;
+    li.setAttribute("aria-label", `Modifica ${x.note || g.name}, ${euro(x.cents)}`);
+    li.onclick = () => openExpense(x);
+    li.onkeydown = e => { if (e.key === "Enter" && e.target === li) openExpense(x); };
     li.append(icon(g.name, g.color), what, el("span", euro(x.cents), "amount"), del);
     return li;
   }));
