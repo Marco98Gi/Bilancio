@@ -205,6 +205,15 @@
     footer { padding-bottom:10px; }
   }
 
+  .login { z-index:6; justify-content:center; padding:24px; }
+  .login[hidden] { display:none; }
+  .login h1 { margin:0 4px 6px; }
+  .login input { margin-bottom:10px; padding:14px; background:var(--card); }
+  #loginError { min-height:20px; margin:0 4px 8px; color:var(--red); font-size:14px; }
+  #enter, #skip { display:block; width:100%; padding:14px; border-radius:14px; }
+  #enter { background:var(--blue); color:#fff; font-weight:600; }
+  #skip { color:var(--blue); }
+
   /* Sul telefono vero la cornice sparisce */
   @media (max-width:500px), (max-height:500px) and (pointer:coarse) {
     body { display:block; }
@@ -290,8 +299,23 @@
         <button data-go="history">Storico mesi</button>
         <button data-go="charts">Grafici</button>
         <button id="menuEdit">Modifica gruppi e tetti</button>
-        <p class="version">Versione 6 · 28/12/2026</p>
+        <button id="logout" hidden>Esci dall'account</button>
+        <button id="login" hidden>Accedi per salvare online</button>
+        <p class="version" id="sync">Dati solo su questo dispositivo</p>
+        <p class="version">Versione 7 · 29/12/2026</p>
       </nav>
+    </div>
+
+    <div class="page login" id="loginPage" hidden>
+      <form id="loginForm">
+        <h1>Accedi</h1>
+        <p class="sum">Le spese vengono salvate online, nel tuo account.</p>
+        <input id="email" type="email" autocomplete="username" placeholder="Email" aria-label="Email" required>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+        <p id="loginError" role="alert"></p>
+        <button id="enter">Entra</button>
+        <button type="button" id="skip">Non ora</button>
+      </form>
     </div>
 
     <div class="overlay" id="addOverlay" hidden>
@@ -364,7 +388,10 @@ if (data.plan === 2) {
 }
 let view = new Date(); view.setDate(1);
 
-function save() { localStorage.setItem(KEY, JSON.stringify(data)); }
+function save() {
+  localStorage.setItem(KEY, JSON.stringify(data));
+  if (window.pushCloud) pushCloud();
+}
 
 function el(tag, text, cls) {
   const e = document.createElement(tag);
@@ -788,6 +815,168 @@ addEventListener("resize", fit);
 fit();
 
 render();
+</script>
+<script src="https://www.gstatic.com/firebasejs/12.6.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.6.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore-compat.js"></script>
+<script>
+// ---- Salvataggio online (Firebase) ----
+// Questi valori sono pubblici per natura: i dati li proteggono l'accesso e le regole di Firestore.
+const firebaseConfig = {
+  apiKey: "AIzaSyDajcgrlnIzV_D6F5FZC_DgrmVDUb9fhQY",
+  authDomain: "bilancio-13658.firebaseapp.com",
+  projectId: "bilancio-13658",
+  storageBucket: "bilancio-13658.firebasestorage.app",
+  messagingSenderId: "5523088711",
+  appId: "1:5523088711:web:f8dd1ca302bd405c6b1862"
+};
+
+(() => {
+  const LINK = "bilancio-account";   // account a cui questo dispositivo è già collegato
+  const status = text => { $("sync").textContent = text; };
+  if (typeof firebase === "undefined") {
+    status("Online non disponibile: riapri l'app con la connessione");
+    // Se il dispositivo è collegato, non si modifica nulla finché non si può salvare.
+    if (localStorage.getItem(LINK)) $("plus").disabled = true;
+    return;
+  }
+
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth(), db = firebase.firestore();
+  const persistence = db.enablePersistence().catch(() => {});
+
+  let base = null, known = new Map(), knownConfig = "", stops = [];
+  const clean = x => ({ id:x.id, group:x.group, cents:x.cents, month:x.month, day:x.day, note:x.note || "" });
+  const configNow = () => ({ groups:data.groups, plan:data.plan || 3 });
+
+  const failed = e => status(e.code === "permission-denied"
+    ? "Non salvato: controlla le regole di Firestore" : "Non salvato online: " + (e.code || e.message));
+
+  // Invia solo ciò che è cambiato rispetto a quello che c'è online.
+  window.pushCloud = () => {
+    if (!base) return;
+    const config = JSON.stringify(configNow());
+    if (config !== knownConfig) {
+      knownConfig = config;
+      base.collection("config").doc("main").set(JSON.parse(config)).catch(failed);
+    }
+    const ids = new Set();
+    for (const x of data.expenses) {
+      const id = String(x.id), value = JSON.stringify(clean(x));
+      ids.add(id);
+      if (known.get(id) !== value) {
+        known.set(id, value);
+        base.collection("expenses").doc(id).set(clean(x)).catch(failed);
+      }
+    }
+    for (const id of [...known.keys()]) {
+      if (ids.has(id)) continue;
+      known.delete(id);
+      base.collection("expenses").doc(id).delete().catch(failed);
+    }
+  };
+
+  function refresh() {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    render();
+    if (page === "history") renderHistory();
+    if (page === "charts") renderChart();
+  }
+
+  async function connect(user) {
+    const root = db.collection("users").doc(user.uid);
+    const configRef = root.collection("config").doc("main");
+    const expensesRef = root.collection("expenses");
+    const first = localStorage.getItem(LINK) !== user.uid;
+    status("Collegamento in corso…");
+
+    if (first) {
+      // Copia di sicurezza, poi unione con quello che c'è già online (serve la connessione).
+      localStorage.setItem(KEY + "-backup", JSON.stringify(data));
+      const [config, remote] = await Promise.all([configRef.get({ source:"server" }), expensesRef.get({ source:"server" })]);
+      const groups = config.exists ? config.data().groups : data.groups.slice();
+      const onlineIds = new Set(remote.docs.map(d => d.id));
+      const batchItems = data.expenses.filter(x => !onlineIds.has(String(x.id))).map(x => {
+        const mine = data.groups.find(g => g.id === x.group);
+        let target = groups.find(g => g.id === x.group && g.name === mine?.name) || groups.find(g => g.name === mine?.name);
+        if (!target && mine) groups.push(target = { ...mine, id:"m" + mine.id + Date.now() });
+        return clean({ ...x, group:target ? target.id : groups[0].id });
+      });
+      await configRef.set({ groups, plan:config.exists ? config.data().plan : data.plan || 3 });
+      for (let i = 0; i < batchItems.length; i += 400) {
+        const batch = db.batch();
+        batchItems.slice(i, i + 400).forEach(x => batch.set(expensesRef.doc(String(x.id)), x));
+        await batch.commit();
+      }
+      data.groups = groups;
+      data.expenses = [...remote.docs.map(d => d.data()), ...batchItems];
+      localStorage.setItem(LINK, user.uid);
+    }
+
+    base = root;
+    known = new Map(data.expenses.map(x => [String(x.id), JSON.stringify(clean(x))]));
+    knownConfig = JSON.stringify(configNow());
+    if (!first) known.clear(), knownConfig = "";
+    refresh();
+
+    stops = [
+      configRef.onSnapshot(snap => {
+        if (!snap.exists) return;
+        data.groups = snap.data().groups;
+        data.plan = snap.data().plan;
+        knownConfig = JSON.stringify(configNow());
+        refresh();
+      }, failed),
+      expensesRef.onSnapshot({ includeMetadataChanges:true }, snap => {
+        // Una cache vuota non deve cancellare le spese salvate sul dispositivo.
+        if (snap.metadata.fromCache && snap.empty && data.expenses.length) return status("In attesa di connessione");
+        data.expenses = snap.docs.map(d => d.data());
+        known = new Map(data.expenses.map(x => [String(x.id), JSON.stringify(clean(x))]));
+        status(snap.metadata.hasPendingWrites || snap.metadata.fromCache ? "In attesa di connessione" : "✓ Salvato online");
+        refresh();
+      }, failed)
+    ];
+  }
+
+  const explain = e => ({
+    "auth/invalid-credential":"Email o password errate.",
+    "auth/invalid-email":"Email non valida.",
+    "auth/too-many-requests":"Troppi tentativi, riprova più tardi.",
+    "auth/network-request-failed":"Manca la connessione.",
+    "auth/unauthorized-domain":"Dominio non autorizzato in Firebase Authentication.",
+    "permission-denied":"Accesso negato: controlla le regole di Firestore.",
+    "unavailable":"Manca la connessione."
+  })[e.code] || "Qualcosa non ha funzionato (" + (e.code || e.message) + ").";
+
+  auth.onAuthStateChanged(async user => {
+    stops.forEach(stop => stop()); stops = []; base = null;
+    $("logout").hidden = !user;
+    $("login").hidden = !!user;
+    if (!user) { $("loginPage").hidden = false; status("Dati solo su questo dispositivo"); return; }
+    try {
+      await persistence;
+      await connect(user);
+      $("loginPage").hidden = true;
+    } catch (e) {
+      status("Non collegato");
+      $("loginError").textContent = explain(e);
+      $("loginPage").hidden = false;
+      auth.signOut();
+    }
+  });
+
+  $("loginForm").onsubmit = async e => {
+    e.preventDefault();
+    $("loginError").textContent = "";
+    $("enter").disabled = true;
+    try { await auth.signInWithEmailAndPassword($("email").value.trim(), $("password").value); $("password").value = ""; }
+    catch (error) { $("loginError").textContent = explain(error); }
+    $("enter").disabled = false;
+  };
+  $("skip").onclick = () => { $("loginPage").hidden = true; };
+  $("login").onclick = () => { $("drawer").hidden = true; $("loginPage").hidden = false; };
+  $("logout").onclick = () => { $("drawer").hidden = true; auth.signOut(); };
+})();
 </script>
 </body>
 </html>
