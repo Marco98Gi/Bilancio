@@ -214,6 +214,25 @@
   #enter { background:var(--blue); color:#fff; font-weight:600; }
   #skip { color:var(--blue); }
 
+  /* Falegnameria */
+  .content { display:flex; flex-direction:column; gap:10px; }
+  .content #groups { flex:1 0 auto; min-height:0; }
+  #openWood { flex:none; display:flex; align-items:center; gap:10px; width:100%; padding:12px 14px; border-radius:18px; background:#6b4423; color:#fff; font-weight:600; }
+  #openWood svg { width:24px; height:24px; stroke-width:2.2; }
+  #openWood strong { margin-left:auto; font-size:19px; font-variant-numeric:tabular-nums; }
+  .balance { display:flex; flex-direction:column; align-items:center; gap:4px; padding:18px; border-radius:20px; background:var(--card); }
+  .balance .label { color:var(--muted); font-size:13px; font-weight:600; }
+  .balance strong { font-size:36px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .balance strong.plus, li .amount.plus { color:#1b7f3b; }
+  .balance strong.minus, li .amount.minus { color:#c4261d; }
+  #woodAdd { width:100%; margin:12px 0; padding:14px; border-radius:16px; background:#6b4423; color:#fff; font-weight:600; }
+  .kind { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; }
+  .kind button { padding:12px; border-radius:14px; background:var(--card); font-weight:600; }
+  #kindOut[aria-pressed="true"] { background:#c4261d; color:#fff; }
+  #kindIn[aria-pressed="true"] { background:#1b7f3b; color:#fff; }
+  #woodAmount { margin:10px 0 14px; padding:6px; background:none; text-align:center; font-size:46px; font-weight:700; }
+  #woodNote { padding:12px 14px; border-radius:14px; background:var(--card); }
+
   /* Sul telefono vero la cornice sparisce */
   @media (max-width:500px), (max-height:500px) and (pointer:coarse) {
     body { display:block; }
@@ -248,6 +267,7 @@
 
     <div class="content">
       <div id="groups"></div>
+      <button id="openWood"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 4 6 6-3 3-6-6zM12.500 8.500 4 17l3 3 8.500-8.500"/></svg><span>Falegnameria</span><strong id="woodHome"></strong></button>
     </div>
 
     <footer>
@@ -265,6 +285,15 @@
     <div class="page" id="all" hidden>
       <div class="pagebar"><button class="burger" id="backList" aria-label="Indietro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Lista spese</h1></div>
       <div class="scroll"><p class="sum" id="allSum"></p><ul id="list"></ul></div>
+    </div>
+
+    <div class="page" id="wood" hidden>
+      <div class="pagebar"><button class="burger" id="backWood" aria-label="Indietro"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Falegnameria</h1></div>
+      <div class="scroll">
+        <div class="balance"><span class="label">Saldo</span><strong id="woodBalance"></strong><small id="woodTotals"></small></div>
+        <button id="woodAdd">+ Nuovo movimento</button>
+        <ul id="woodList"></ul>
+      </div>
     </div>
 
     <div class="page" id="history" hidden>
@@ -296,13 +325,14 @@
         <h2>Bilancio</h2>
         <button data-go="home">Panoramica</button>
         <button data-go="all">Lista spese</button>
+        <button data-go="wood">Falegnameria</button>
         <button data-go="history">Storico mesi</button>
         <button data-go="charts">Grafici</button>
         <button id="menuEdit">Modifica gruppi e tetti</button>
         <button id="logout" hidden>Esci dall'account</button>
         <button id="login" hidden>Accedi per salvare online</button>
         <p class="version" id="sync">Dati solo su questo dispositivo</p>
-        <p class="version">Versione 7 · 29/12/2026</p>
+        <p class="version">Versione 8 · 01/01/2027</p>
       </nav>
     </div>
 
@@ -315,6 +345,19 @@
         <p id="loginError" role="alert"></p>
         <button id="enter">Entra</button>
         <button type="button" id="skip">Non ora</button>
+      </form>
+    </div>
+
+    <div class="overlay" id="woodOverlay" hidden>
+      <form class="popup" id="woodForm" role="dialog" aria-label="Movimento falegnameria">
+        <div class="sheetbar"><button type="button" data-close>Annulla</button><h2 id="woodTitle"></h2><button id="woodConfirm">Salva</button></div>
+        <div class="kind">
+          <button type="button" id="kindOut">− Spesa</button>
+          <button type="button" id="kindIn">+ Rimborso</button>
+        </div>
+        <input id="woodAmount" inputmode="decimal" autocomplete="off" placeholder="0,00 €" aria-label="Importo in euro">
+        <label class="when">Data<input id="woodDate" type="date" required></label>
+        <input id="woodNote" autocomplete="off" maxlength="80" placeholder="Nota (cosa hai comprato)" aria-label="Nota">
       </form>
     </div>
 
@@ -386,6 +429,7 @@ if (data.plan === 2) {
   data.plan = 3;
   localStorage.setItem(KEY, JSON.stringify(data));
 }
+data.workshop ||= [];   // falegnameria: importi con segno, senza scadenza mensile
 let view = new Date(); view.setDate(1);
 
 function save() {
@@ -451,7 +495,7 @@ function suggestions() {
   }));
 }
 
-function closeAll() { $("addOverlay").hidden = $("editOverlay").hidden = true; }
+function closeAll() { $("addOverlay").hidden = $("editOverlay").hidden = $("woodOverlay").hidden = true; }
 
 let editing = null;
 
@@ -613,6 +657,7 @@ function render() {
   $("allSum").textContent = `${view.toLocaleDateString("it-IT", { month:"long", year:"numeric" })} · ${euro(total)}`;
   fillList($("list"), items);
   if (page === "detail") renderDetail();
+  renderWood();
 }
 
 $("prev").onclick = () => { view.setMonth(view.getMonth() - 1); render(); };
@@ -649,6 +694,80 @@ $("editForm").onsubmit = e => {
   save(); render(); closeAll();
 };
 
+// ---- Falegnameria ----
+const signed = cents => (cents > 0 ? "+" : cents < 0 ? "−" : "") + euro(Math.abs(cents));
+const tone = cents => cents > 0 ? "plus" : cents < 0 ? "minus" : "";
+let woodEditing = null, woodSign = -1;
+
+function woodCents() {
+  const t = $("woodAmount").value.replace("€", "").trim();
+  return /^\d{1,6}([.,]\d{0,2})?$/.test(t) ? Math.round(parseFloat(t.replace(",", ".")) * 100) : 0;
+}
+
+function setKind(sign) {
+  woodSign = sign;
+  $("kindOut").setAttribute("aria-pressed", sign < 0);
+  $("kindIn").setAttribute("aria-pressed", sign > 0);
+}
+
+function openWoodEntry(x) {
+  woodEditing = x ? x.id : null;
+  setKind(x && x.cents > 0 ? 1 : -1);
+  $("woodTitle").textContent = x ? "Modifica" : "Nuovo movimento";
+  $("woodAmount").value = x ? (Math.abs(x.cents) / 100).toFixed(2).replace(".", ",") : "";
+  $("woodDate").value = x ? x.date : isoDay(new Date());
+  $("woodNote").value = x?.note || "";
+  $("woodConfirm").disabled = !woodCents();
+  $("woodOverlay").hidden = false;
+  if (!x) $("woodAmount").focus();
+}
+
+function renderWood() {
+  const items = data.workshop.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+  const total = items.reduce((s, x) => s + x.cents, 0);
+  const sum = test => euro(Math.abs(items.filter(test).reduce((s, x) => s + x.cents, 0)));
+  for (const id of ["woodHome", "woodBalance"]) {
+    $(id).textContent = signed(total);
+    $(id).className = tone(total);
+  }
+  $("woodTotals").textContent = `Speso ${sum(x => x.cents < 0)} · Rientrato ${sum(x => x.cents > 0)}`;
+  $("woodList").replaceChildren(...items.map(x => {
+    const li = el("li", undefined, "item");
+    const what = el("span", x.note || (x.cents < 0 ? "Spesa" : "Rimborso"), "what");
+    what.append(el("small", new Date(x.date + "T12:00").toLocaleDateString("it-IT", { day:"numeric", month:"long", year:"numeric" })));
+    const del = el("button", "✕");
+    del.setAttribute("aria-label", "Elimina movimento");
+    del.onclick = e => {
+      e.stopPropagation();
+      if (!confirm(`Eliminare il movimento di ${signed(x.cents)}?`)) return;
+      data.workshop = data.workshop.filter(y => y.id !== x.id);
+      save(); render();
+    };
+    li.tabIndex = 0;
+    li.onclick = () => openWoodEntry(x);
+    li.onkeydown = e => { if (e.key === "Enter" && e.target === li) openWoodEntry(x); };
+    li.append(what, el("span", signed(x.cents), "amount " + tone(x.cents)), del);
+    return li;
+  }));
+  if (!items.length) $("woodList").append(el("li", "Ancora nessun movimento", "empty"));
+}
+
+$("openWood").onclick = () => go("wood");
+$("backWood").onclick = () => go("home");
+$("woodAdd").onclick = () => openWoodEntry();
+$("kindOut").onclick = () => setKind(-1);
+$("kindIn").onclick = () => setKind(1);
+$("woodAmount").oninput = () => { $("woodConfirm").disabled = !woodCents(); };
+$("woodForm").onsubmit = e => {
+  e.preventDefault();
+  if (!woodCents() || !$("woodDate").value) return;
+  const fields = { cents:woodSign * woodCents(), date:$("woodDate").value, note:$("woodNote").value.trim() };
+  const old = data.workshop.find(x => x.id === woodEditing);
+  if (old) Object.assign(old, fields);
+  else data.workshop.push({ id:Date.now(), ...fields });
+  save(); render(); closeAll();
+};
+
 // ---- Menu, storico e grafici ----
 let page = "home", detailGroup = null, chartYear = new Date().getFullYear(), demo = false, table = false;
 const hidden = new Set();
@@ -660,6 +779,7 @@ function go(name) {
   $("drawer").hidden = true;
   $("history").hidden = name !== "history";
   $("charts").hidden = name !== "charts";
+  $("wood").hidden = name !== "wood";
   $("all").hidden = name !== "all";
   $("detail").hidden = name !== "detail";
   $("phone").classList.toggle("landscape", name === "charts");
@@ -845,8 +965,12 @@ const firebaseConfig = {
   const auth = firebase.auth(), db = firebase.firestore();
   const persistence = db.enablePersistence().catch(() => {});
 
-  let base = null, known = new Map(), knownConfig = "", stops = [];
+  let base = null, knownConfig = "", stops = [];
+  const known = { expenses:new Map(), workshop:new Map() };
   const clean = x => ({ id:x.id, group:x.group, cents:x.cents, month:x.month, day:x.day, note:x.note || "" });
+  const cleanWood = x => ({ id:x.id, cents:x.cents, date:x.date, note:x.note || "" });
+  const LISTS = { expenses:clean, workshop:cleanWood };
+  const snapshotOf = name => new Map(data[name].map(x => [String(x.id), JSON.stringify(LISTS[name](x))]));
   const configNow = () => ({ groups:data.groups, plan:data.plan || 3 });
 
   const failed = e => status(e.code === "permission-denied"
@@ -860,19 +984,21 @@ const firebaseConfig = {
       knownConfig = config;
       base.collection("config").doc("main").set(JSON.parse(config)).catch(failed);
     }
-    const ids = new Set();
-    for (const x of data.expenses) {
-      const id = String(x.id), value = JSON.stringify(clean(x));
-      ids.add(id);
-      if (known.get(id) !== value) {
-        known.set(id, value);
-        base.collection("expenses").doc(id).set(clean(x)).catch(failed);
+    for (const [name, shape] of Object.entries(LISTS)) {
+      const ids = new Set();
+      for (const x of data[name]) {
+        const id = String(x.id), value = JSON.stringify(shape(x));
+        ids.add(id);
+        if (known[name].get(id) !== value) {
+          known[name].set(id, value);
+          base.collection(name).doc(id).set(shape(x)).catch(failed);
+        }
       }
-    }
-    for (const id of [...known.keys()]) {
-      if (ids.has(id)) continue;
-      known.delete(id);
-      base.collection("expenses").doc(id).delete().catch(failed);
+      for (const id of [...known[name].keys()]) {
+        if (ids.has(id)) continue;
+        known[name].delete(id);
+        base.collection(name).doc(id).delete().catch(failed);
+      }
     }
   };
 
@@ -908,15 +1034,20 @@ const firebaseConfig = {
         batchItems.slice(i, i + 400).forEach(x => batch.set(expensesRef.doc(String(x.id)), x));
         await batch.commit();
       }
+      const woodRef = root.collection("workshop");
+      const woodOnline = await woodRef.get({ source:"server" });
+      const woodIds = new Set(woodOnline.docs.map(d => d.id));
+      const woodLocal = data.workshop.filter(x => !woodIds.has(String(x.id))).map(cleanWood);
+      for (const x of woodLocal) await woodRef.doc(String(x.id)).set(x);
+      data.workshop = [...woodOnline.docs.map(d => d.data()), ...woodLocal];
       data.groups = groups;
       data.expenses = [...remote.docs.map(d => d.data()), ...batchItems];
       localStorage.setItem(LINK, user.uid);
     }
 
     base = root;
-    known = new Map(data.expenses.map(x => [String(x.id), JSON.stringify(clean(x))]));
-    knownConfig = JSON.stringify(configNow());
-    if (!first) known.clear(), knownConfig = "";
+    for (const name in LISTS) known[name] = first ? snapshotOf(name) : new Map();
+    knownConfig = first ? JSON.stringify(configNow()) : "";
     refresh();
 
     stops = [
@@ -931,8 +1062,14 @@ const firebaseConfig = {
         // Una cache vuota non deve cancellare le spese salvate sul dispositivo.
         if (snap.metadata.fromCache && snap.empty && data.expenses.length) return status("In attesa di connessione");
         data.expenses = snap.docs.map(d => d.data());
-        known = new Map(data.expenses.map(x => [String(x.id), JSON.stringify(clean(x))]));
+        known.expenses = snapshotOf("expenses");
         status(snap.metadata.hasPendingWrites || snap.metadata.fromCache ? "In attesa di connessione" : "✓ Salvato online");
+        refresh();
+      }, failed),
+      root.collection("workshop").onSnapshot({ includeMetadataChanges:true }, snap => {
+        if (snap.metadata.fromCache && snap.empty && data.workshop.length) return;
+        data.workshop = snap.docs.map(d => d.data());
+        known.workshop = snapshotOf("workshop");
         refresh();
       }, failed)
     ];
